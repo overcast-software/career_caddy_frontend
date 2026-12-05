@@ -4,7 +4,17 @@ import { tracked } from '@glimmer/tracking';
 import { action } from '@ember/object';
 import { htmlSafe } from '@ember/template';
 
-export const TERMINAL = new Set(['completed', 'done', 'failed', 'error']);
+// `complete` sits beside `completed` because the api's demo seeders
+// (seed_guest, seed_demo_pipeline) wrote it for months and prod rows carry
+// it; treating it as in-flight pinned the cover-letter show page on
+// "Generating…" for the demo user (CC-293).
+export const TERMINAL = new Set([
+  'completed',
+  'complete',
+  'done',
+  'failed',
+  'error',
+]);
 
 const BACKOFF_SEQUENCE_MS = [2000, 4000, 8000, 16000, 32000];
 
