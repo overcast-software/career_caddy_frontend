@@ -105,7 +105,7 @@
                   >{{profile.scrapeCount}}</td>
                   <td class="px-4 py-3 text-gray-600 dark:text-gray-300">
                     {{#if profile.lastSuccessAt}}
-                      {{moment-format profile.lastSuccessAt "MMM D, YYYY"}}
+                      {{format-date profile.lastSuccessAt "MMM D, YYYY"}}
                     {{else}}
                       —
                     {{/if}}

@@ -63,20 +63,14 @@
                   </td>
                   <td class="px-4 py-3 text-gray-600 dark:text-gray-300">
                     {{#if invitation.createdAt}}
-                      {{moment-format
-                        invitation.createdAt
-                        "MMM D, YYYY h:mm a"
-                      }}
+                      {{format-date invitation.createdAt "MMM D, YYYY h:mm a"}}
                     {{else}}
                       —
                     {{/if}}
                   </td>
                   <td class="px-4 py-3 text-gray-600 dark:text-gray-300">
                     {{#if invitation.expiresAt}}
-                      {{moment-format
-                        invitation.expiresAt
-                        "MMM D, YYYY h:mm a"
-                      }}
+                      {{format-date invitation.expiresAt "MMM D, YYYY h:mm a"}}
                     {{else}}
                       —
                     {{/if}}

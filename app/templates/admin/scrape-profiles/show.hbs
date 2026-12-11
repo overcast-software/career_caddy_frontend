@@ -87,7 +87,7 @@
             <span class="text-gray-500 dark:text-gray-400">Last Success</span>
             <div class="font-medium text-gray-900 dark:text-gray-100">
               {{#if this.model.lastSuccessAt}}
-                {{moment-format this.model.lastSuccessAt "MMM D, YYYY h:mm a"}}
+                {{format-date this.model.lastSuccessAt "MMM D, YYYY h:mm a"}}
               {{else}}
                 —
               {{/if}}

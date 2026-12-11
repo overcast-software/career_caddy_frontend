@@ -77,7 +77,11 @@ export default class JobPostsFormComponent extends Component {
 
   @action
   updateDateField(field, event) {
-    this.args.jobPost[field] = event.target.valueAsDate ?? null;
+    // .value, not .valueAsDate: the input already speaks "YYYY-MM-DD",
+    // which is what the date-only transform stores. valueAsDate hands
+    // back a Date at UTC midnight, and reading that back with local
+    // getters moved the saved date a day earlier west of UTC. CC-295.
+    this.args.jobPost[field] = event.target.value || null;
   }
 
   @action

@@ -97,7 +97,7 @@
 
     <r.cell @label="Created" @when={{not (eq @showCreated false)}}>
       {{#if score.createdAt}}
-        {{moment-format score.createdAt "MMM D, YYYY"}}
+        {{format-date score.createdAt "MMM D, YYYY"}}
       {{else}}
         <span class="text-gray-400 dark:text-gray-500">&mdash;</span>
       {{/if}}

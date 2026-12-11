@@ -85,7 +85,7 @@
 
     <r.cell @label="Scraped At">
       {{#if scrape.scrapedAt}}
-        {{moment-format scrape.scrapedAt "MMM D, YYYY h:mm a"}}
+        {{format-date scrape.scrapedAt "MMM D, YYYY h:mm a"}}
       {{else}}
         <span class="text-gray-400 dark:text-gray-500">&mdash;</span>
       {{/if}}
