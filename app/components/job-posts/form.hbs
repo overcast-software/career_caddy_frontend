@@ -79,11 +79,11 @@
       <input
         id="posted-date"
         type="date"
-        value={{if
-          @jobPost.postedDate
-          (moment-format @jobPost.postedDate "YYYY-MM-DD")
-          ""
-        }}
+        {{! postedDate is a calendar string via the date-only transform,
+            which is the format <input type="date"> already speaks. Do
+            NOT route it through a date helper: formatting it would
+            build a Date and hand the input a day-shifted value. }}
+        value={{if @jobPost.postedDate @jobPost.postedDate ""}}
         {{on "change" (fn this.updateDateField "postedDate")}}
       />
     </div>

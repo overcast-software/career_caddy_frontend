@@ -62,7 +62,7 @@
                   </td>
                   <td
                     class="py-3 pr-4 text-gray-600 dark:text-gray-300"
-                  >{{moment-format apiKey.createdAt "MMM D, YYYY"}}</td>
+                  >{{format-date apiKey.createdAt "MMM D, YYYY"}}</td>
                   <td
                     class="py-3 pr-4 text-gray-500 dark:text-gray-400 text-xs"
                   >{{#each apiKey.scopes as |scope|}}{{scope}} {{/each}}</td>

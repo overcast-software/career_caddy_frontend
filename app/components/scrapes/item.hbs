@@ -88,7 +88,7 @@
         <div class="grid grid-cols-1 gap-1 py-3 md:grid-cols-3 md:gap-4">
           <dt class="font-medium text-gray-900">Scraped At</dt>
           <dd class="text-gray-700 md:col-span-2">
-            {{moment-format @scrape.scrapedAt "MMM D, YYYY h:mm a"}}
+            {{format-date @scrape.scrapedAt "MMM D, YYYY h:mm a"}}
           </dd>
         </div>
       {{/if}}
@@ -194,10 +194,13 @@
                       }}
                       "
                   >{{ss.status.status}}</span>
-                  <span class="text-gray-500 dark:text-gray-500">{{moment-format
-                      ss.loggedAt
-                      "MMM D h:mm:ss a"
-                    }}</span>
+                  <span class="text-gray-500 dark:text-gray-500">
+                    {{~#if ss.loggedAt~}}
+                      {{format-date ss.loggedAt "MMM D h:mm:ss a"}}
+                    {{~else~}}
+                      &mdash;
+                    {{~/if~}}
+                  </span>
                   {{#if ss.note}}
                     <span
                       class="text-gray-600 dark:text-gray-400 truncate max-w-xs"

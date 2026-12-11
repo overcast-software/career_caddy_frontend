@@ -22,7 +22,7 @@
 
     <r.cell @label="Created">
       {{#if coverLetter.createdAt}}
-        {{moment-format coverLetter.createdAt "MMM D, YYYY"}}
+        {{format-date coverLetter.createdAt "MMM D, YYYY"}}
       {{else}}
         <span class="text-gray-400 dark:text-gray-500">&mdash;</span>
       {{/if}}

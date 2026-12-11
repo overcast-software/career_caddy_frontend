@@ -177,7 +177,8 @@ module('Acceptance | public profile page', function (hooks) {
         title: 'Staff Engineer',
         companyName: 'Acme Corp',
         location: 'Remote',
-        postedDate: new Date('2026-05-15T00:00:00Z'),
+        // A calendar string, matching the date-only transform.
+        postedDate: '2026-05-15',
         link: 'https://example.com/jobs/1',
         createdAt: new Date('2026-06-01T12:00:00Z'),
       },

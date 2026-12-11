@@ -29,8 +29,14 @@ export default class JobPostModel extends Model {
   @attr('date') createdAt;
   @attr('string') description;
   @attr('string') title;
-  @attr('date') postedDate;
-  @attr('date') extractionDate;
+  // Both are DateField on the api — calendar dates, not instants. The
+  // date-only transform keeps them as "YYYY-MM-DD" strings end to end,
+  // so nothing ever builds a Date at UTC midnight and then renders it
+  // in PST, which read back a day early. Consumers already assumed a
+  // calendar string: see the comment in models/company.js and the
+  // sort key in components/job-posts/list.hbs. CC-295.
+  @attr('date-only') postedDate;
+  @attr('date-only') extractionDate;
   @attr('string') link;
   @attr('string') canonicalLink;
   @attr('number') duplicateOfId;
