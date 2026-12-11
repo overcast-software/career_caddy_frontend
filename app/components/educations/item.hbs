@@ -17,7 +17,11 @@
       <div class="edu-minor">Minor: {{@education.minor}}</div>
     {{/if}}
     {{#if @education.issueDate}}
-      <div class="edu-issue-date">Issued: {{@education.issueDate}}</div>
+      {{! Was interpolated raw, which printed a whole JS Date
+          ("Thu Jan 15 2026 00:00:00 GMT-0800 (Pacific Standard Time)")
+          straight into the page. CC-296. }}
+      <div class="edu-issue-date">Issued:
+        {{format-date @education.issueDate "MMM D, YYYY"}}</div>
     {{/if}}
   </div>
 </article>

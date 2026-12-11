@@ -35,7 +35,11 @@ export default class ExperiencesListComponent extends Component {
     for (let i = 1; i < exps.length; i++) {
       const prev = exps[i - 1]?.startDate;
       const curr = exps[i]?.startDate;
-      if (prev && curr && new Date(curr).getTime() > new Date(prev).getTime()) {
+      // Plain string compare: both are "YYYY-MM-DD" calendar strings,
+      // and that format is lexicographically chronological. Avoids
+      // constructing a Date from a calendar string, which the policy in
+      // utils/tz.js rules out. CC-296.
+      if (prev && curr && curr > prev) {
         warnings[exps[i - 1].id] = true;
         warnings[exps[i].id] = true;
       }
