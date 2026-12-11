@@ -42,7 +42,7 @@
     @dropIfEmpty={{true}}
   >
     {{#if @jobApplication.appliedAt}}
-      {{moment-format @jobApplication.appliedAt "MMM D, YYYY"}}
+      {{format-date @jobApplication.appliedAt "MMM D, YYYY"}}
     {{else}}
       <span class="text-gray-400 dark:text-gray-600">—</span>
     {{/if}}

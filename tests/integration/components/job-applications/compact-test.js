@@ -16,7 +16,12 @@ module('Integration | Component | job-applications/compact', function (hooks) {
     this.set('application', {
       id: '10',
       status: 'applied',
-      appliedAt: new Date('2026-01-15T00:00:00Z'),
+      // Mid-day UTC on purpose. UTC midnight is the same instant as
+      // 4pm the PREVIOUS day in America/Los_Angeles, so a midnight
+      // fixture asserts a different calendar day depending on where the
+      // suite runs — green in CI (UTC), red on any dev box west of it.
+      // 18:00Z is 10:00 PST, the same date either way.
+      appliedAt: new Date('2026-01-15T18:00:00Z'),
       isNew: false,
       jobPost: {
         id: '5',
@@ -52,9 +57,13 @@ module('Integration | Component | job-applications/compact', function (hooks) {
     assert
       .dom('ul.md\\:hidden li:first-child')
       .containsText('applied', 'status pill shows on the card');
+    // Renders through {{format-date}}, which pins instants to
+    // America/Los_Angeles per the policy in app/utils/tz.js — NOT
+    // {{moment-format}}, which silently uses the browser's zone and
+    // showed each viewer a different date (CC-295).
     assert
       .dom('ul.md\\:hidden li:first-child')
-      .containsText('Jan 15, 2026', 'applied date shows on the card');
+      .containsText('Jan 15, 2026', 'applied date shows on the card, in PST');
 
     // Table tree: one row with all five cells, a working Delete control.
     assert
