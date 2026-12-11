@@ -16,6 +16,35 @@
 // also invalidate the cache. deleteRecord() flips isDeleted=true but
 // leaves the identifier in the store (no unloadRecord() — that would
 // double-tap inverses and null sibling rows' belongsTo proxies).
+
+// Monotonic identity epoch, baked into every cache key. Bumping it
+// retires every route singleton's cached list in one move, without the
+// session service needing to know which routes exist.
+//
+// This is the half the per-record scan below CANNOT cover. unloadAll()
+// clears the record arrays BEFORE it destroys the records (warp-drive
+// order: graph.identifiers.clear → recordArrayManager.clear →
+// instanceCache.clear), so a cached InfinityModel either comes back
+// holding rows that still look perfectly live, or comes back empty and
+// sails through the scan untouched. Either way the prior identity's
+// list survives into the next session.
+//
+// CC-294: that is how a tryDemo guest session's job-posts rendered
+// under a real account. unloadAll() had evicted them from the store,
+// and the route handed the dead InfinityModel straight back.
+let _epoch = 0;
+
+/** Retire every cached list. Call on any identity boundary — sign-in
+ *  AND sign-out, since either can swap whose data is loaded. */
+export function resetListCaches() {
+  _epoch += 1;
+}
+
+/** Current epoch. Exposed for tests and for assertions. */
+export function listCacheEpoch() {
+  return _epoch;
+}
+
 function _hasDestroyedRecord(model) {
   if (!model) return false;
   let records = null;
@@ -30,7 +59,7 @@ function _hasDestroyedRecord(model) {
 }
 
 export function infinityModel(route, modelName, options) {
-  const key = `${modelName}:${JSON.stringify(options)}`;
+  const key = `${_epoch}:${modelName}:${JSON.stringify(options)}`;
   if (
     route._listCacheKey === key &&
     route._listCacheModel &&

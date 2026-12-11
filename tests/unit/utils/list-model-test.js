@@ -1,5 +1,9 @@
 import { module, test } from 'qunit';
-import { infinityModel } from 'career-caddy-frontend/utils/list-model';
+import {
+  infinityModel,
+  resetListCaches,
+  listCacheEpoch,
+} from 'career-caddy-frontend/utils/list-model';
 
 // Builds an InfinityModel-shaped stub. The cache discards entries
 // when any record is stale (isDestroyed | isDestroying | isDeleted),
@@ -139,6 +143,69 @@ module('Unit | Utility | list-model', function () {
       route._infinityCalls.length,
       1,
       'empty array preserves cache (no records to be stale)',
+    );
+  });
+  // ── Identity boundary (CC-294) ────────────────────────────────────────────
+
+  test('resetListCaches forces a miss even when no record looks stale', function (assert) {
+    // The leak this closes: store.unloadAll() clears the record arrays
+    // BEFORE it destroys the records, so a cached list can come back
+    // holding rows that still read isDestroyed=false. The per-record
+    // scan sees nothing wrong and happily returns the PREVIOUS
+    // identity's list. Only the epoch catches that.
+    const records = [{ id: '1' }, { id: '2' }];
+    const route = makeRoute(records);
+    infinityModel(route, 'job-post', { perPage: 25 });
+    infinityModel(route, 'job-post', { perPage: 25 });
+    assert.strictEqual(
+      route._infinityCalls.length,
+      1,
+      'baseline: identical params hit the cache',
+    );
+
+    resetListCaches();
+    infinityModel(route, 'job-post', { perPage: 25 });
+    assert.strictEqual(
+      route._infinityCalls.length,
+      2,
+      'epoch bump retired the cached list despite every record looking live',
+    );
+  });
+
+  test('resetListCaches invalidates an EMPTY cached list', function (assert) {
+    // The exact shape unloadAll leaves behind when it empties the
+    // record array first: nothing to scan, so the stale check passes
+    // and the dead wrapper is reused. Covered here because the
+    // empty-array case otherwise preserves the cache by design (see
+    // the test above this block).
+    const route = makeRoute([]);
+    infinityModel(route, 'job-post', {});
+    infinityModel(route, 'job-post', {});
+    assert.strictEqual(
+      route._infinityCalls.length,
+      1,
+      'baseline: an empty list alone does not invalidate',
+    );
+
+    resetListCaches();
+    infinityModel(route, 'job-post', {});
+    assert.strictEqual(
+      route._infinityCalls.length,
+      2,
+      'epoch bump retired the empty wrapper too',
+    );
+  });
+
+  test('the epoch is monotonic across boundaries', function (assert) {
+    // Sign-in AND sign-out both bump, so two boundaries in a row must
+    // not land back on a key a route already has cached.
+    const before = listCacheEpoch();
+    resetListCaches();
+    resetListCaches();
+    assert.strictEqual(
+      listCacheEpoch(),
+      before + 2,
+      'each boundary advances the epoch',
     );
   });
 });

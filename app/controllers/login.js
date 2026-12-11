@@ -17,9 +17,47 @@ export default class LoginController extends Controller {
   @tracked password;
   @tracked errorMessage;
 
+  // Hand over from a session that is still live.
+  //
+  // ESA suppresses the authenticationSucceeded event when the session
+  // is already authenticated — `_setup` in its internal session does
+  //
+  //     trigger = Boolean(trigger) && !this.get('isAuthenticated');
+  //
+  // so calling authenticate() on top of a live session swaps the tokens
+  // in place and fires NOTHING. session.handleAuthentication never
+  // runs, which means no redirect (the sign-in looks like it did
+  // nothing) and no eviction of the previous identity's records.
+  //
+  // CC-294: a tryDemo guest session followed by a real sign-in left the
+  // user on /login looking at the DEMO account's job-posts, and threw
+  // "can't access property _graph" when the cached list walked a
+  // relationship on a record the store had since dropped.
+  //
+  // Invalidating first routes the handover through the real boundary:
+  // handleInvalidation tears down the prior identity (store.unloadAll,
+  // SSE channel, cached route lists) and the authenticate() that
+  // follows then fires a genuine authenticationSucceeded.
+  //
+  // Both sign-in paths below go through here, including tryDemo — a
+  // visitor can land on the demo twice, and the second one must not
+  // inherit the first's records either.
+  async _releaseLiveSession() {
+    if (!this.session.isAuthenticated) return;
+    try {
+      await this.session.invalidate();
+    } catch (error) {
+      // Never block a sign-in attempt on a failed teardown. Worst case
+      // we fall through to ESA's silent swap, which is the old
+      // behaviour, so this is strictly no worse than not trying.
+      console.warn('Failed to release the previous session:', error);
+    }
+  }
+
   @action async authenticate(e) {
     e.preventDefault();
     let { username, password } = this;
+    await this._releaseLiveSession();
     try {
       await this.session.authenticate('authenticator:jwt', username, password);
     } catch (error) {
@@ -48,6 +86,9 @@ export default class LoginController extends Controller {
         return;
       }
       const tokens = await response.json();
+      // After the raw fetch, so releasing the old session cannot affect
+      // the unauthenticated bootstrap call above.
+      await this._releaseLiveSession();
       await this.session.authenticate('authenticator:jwt', null, null, tokens);
     } catch {
       this.flashMessages.danger('Could not start demo session.');

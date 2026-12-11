@@ -3,6 +3,7 @@ import { service } from '@ember/service';
 import { getOwner } from '@ember/owner';
 import { decodeExp, now } from 'career-caddy-frontend/utils/jwt';
 import { buildBaseUrl } from 'career-caddy-frontend/utils/base-url';
+import { resetListCaches } from 'career-caddy-frontend/utils/list-model';
 import config from 'career-caddy-frontend/config/environment';
 
 export default class SessionService extends Service {
@@ -36,34 +37,100 @@ export default class SessionService extends Service {
   }
 
   handleAuthentication() {
+    // Privacy-critical, and the symmetric twin of handleInvalidation.
+    //
+    // Reset the identity boundary BEFORE loading the new user, so a
+    // genuine sign-in can never render whatever the last one left in
+    // the store. In practice the store is already empty here; this is
+    // the belt to handleInvalidation's braces, and it is what makes
+    // this hook safe to reach from any future auth path.
+    //
+    // What it does NOT cover — and cannot: ESA suppresses the event
+    // that calls this hook when the session is ALREADY authenticated.
+    // See `_setup` in ember-simple-auth's internal session:
+    //
+    //     trigger = Boolean(trigger) && !this.get('isAuthenticated');
+    //
+    // So authenticating on top of a live session swaps the tokens
+    // silently — no authenticationSucceeded, no handleAuthentication,
+    // no redirect, and nothing evicts the prior identity's records.
+    // CC-294: that is how a tryDemo guest session's job-posts rendered
+    // under a real account, with the sign-in appearing to "do nothing"
+    // because the transition below is the redirect.
+    //
+    // The fix for that path lives where the swap is initiated —
+    // controllers/login.js invalidates a live session first, so the
+    // handover runs through handleInvalidation and the authenticate()
+    // that follows fires a real authenticationSucceeded. Do not try to
+    // solve it here; this hook does not run.
+    //
+    // Deliberately NOT solved with session.prohibitAuthentication() on
+    // the login route either. That would bounce an authenticated
+    // visitor off /login and kill the demo -> real-account upgrade,
+    // which is a path we want to keep working.
+    this._resetIdentityState();
+
     // application.beforeModel() only runs on first route entry and won't
     // re-fire after the post-login redirect, so we load the user here.
     getOwner(this)
       .lookup('service:current-user')
       .load()
       .catch((err) => console.warn('Failed to load user after login:', err));
-    // Symmetric with handleInvalidation's events.stop() — application
-    // beforeModel won't re-fire to start the SSE channel after the
-    // login transition, so do it here. events.start() is idempotent.
+
+    // application beforeModel won't re-fire to start the SSE channel
+    // after the login transition, so do it here. _resetIdentityState
+    // already stopped any prior channel, so this always opens a stream
+    // bound to the NEW token rather than no-op'ing on the old one.
+    //
+    // The .catch is load-bearing: start() is async and unawaited, so a
+    // token-endpoint failure would otherwise surface as a bare
+    // "Uncaught (in promise)" with no indication of where it came from.
     const events = getOwner(this).lookup('service:events');
     if (events) {
-      events.start();
+      events
+        .start()
+        ?.catch((err) =>
+          console.warn('Failed to open the events channel after login:', err),
+        );
     }
+
     // Job Posts is the dashboard — first thing users want to see post-login.
     // The public landing (/) is a marketing surface for cold visitors.
     this.router.transitionTo('job-posts.index');
   }
 
+  // Evict everything scoped to whoever was signed in a moment ago.
+  // Shared by both ESA hooks so sign-in and sign-out can never drift
+  // apart on what counts as "the previous user's data".
+  _resetIdentityState() {
+    // Close the SSE channel first. It is bound to the prior identity's
+    // token, and events.start() is a no-op while _eventSource is set —
+    // so without this stop() the next user would inherit the previous
+    // user's event stream.
+    const events = getOwner(this).lookup('service:events');
+    if (events) {
+      events.stop();
+    }
+
+    // Every record loaded by the prior session must be evicted before
+    // another user's data renders. Without this, Ember Data's identity
+    // map retains JobPost / Score / CoverLetter / Summary /
+    // JobApplication / Resume records (and their sideloaded
+    // relationships, including top_score from
+    // /api/v1/job-posts/<id>/) — and the next store.findRecord /
+    // peekRecord can hand back the prior user's data before the api
+    // roundtrip completes.
+    this.store.unloadAll();
+
+    // unloadAll() alone is not enough. Routes are singletons that
+    // outlive sessions, and utils/list-model caches each route's
+    // InfinityModel on the route itself — so the list survives the
+    // store wipe and gets handed straight back on re-entry. Retire
+    // those caches on the same boundary.
+    resetListCaches();
+  }
+
   handleInvalidation() {
-    // Privacy-critical: every record loaded by the prior session must
-    // be evicted before another user signs in on the same tab. Without
-    // this, Ember Data's identity map retains JobPost / Score /
-    // CoverLetter / Summary / JobApplication / Resume records (and
-    // their sideloaded relationships, including top_score from
-    // /api/v1/job-posts/<id>/) past logout — and the next login's
-    // store.findRecord / peekRecord can hand back the prior user's
-    // data before the api roundtrip completes.
-    //
     // ESA fires handleInvalidation after the session has already
     // flipped to unauthenticated, so the store is in a quiescent
     // state — safe to unloadAll. Centralized here so EVERY invalidation
@@ -71,13 +138,7 @@ export default class SessionService extends Service {
     // application beforeModel currentUser-load failure) gets the same
     // cleanup without each caller having to remember.
     getOwner(this).lookup('service:current-user').user = null;
-    const events = getOwner(this).lookup('service:events');
-    if (events) {
-      // Close the SSE channel so the prior user's terminal-status
-      // events don't bleed into the next session.
-      events.stop();
-    }
-    this.store.unloadAll();
+    this._resetIdentityState();
     this.router.transitionTo('login');
   }
 
