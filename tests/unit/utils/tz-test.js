@@ -4,6 +4,7 @@ import {
   formatCalendarDate,
   toCalendarString,
   LOCAL_TZ,
+  instantFromCalendarDate,
 } from 'career-caddy-frontend/utils/tz';
 
 module('Unit | Utility | tz', function () {
@@ -55,5 +56,69 @@ module('Unit | Utility | tz', function () {
     // Local-midnight Date — uses local date parts (no UTC shift).
     const d = new Date(2024, 0, 15); // Jan 15 local
     assert.strictEqual(toCalendarString(d), '2024-01-15');
+  });
+  // ── Calendar day -> instant (CC-297) ──────────────────────────────────────
+  //
+  // These must hold whatever zone the suite runs in, which is the whole
+  // point: the browser's zone must not influence the stored value.
+
+  test('instantFromCalendarDate lands on that day in LOCAL_TZ', function (assert) {
+    const d = instantFromCalendarDate('2026-01-15');
+    assert.strictEqual(
+      formatInstant(d, 'YYYY-MM-DD'),
+      '2026-01-15',
+      'reads back as the day that was picked',
+    );
+  });
+
+  test('instantFromCalendarDate survives a save/reopen/save cycle', function (assert) {
+    // The compounding day-walk: picking a day, rendering it into the
+    // input, and saving that reading again must be a fixed point.
+    let picked = '2026-01-15';
+    for (let i = 0; i < 5; i++) {
+      const stored = instantFromCalendarDate(picked);
+      picked = formatInstant(stored, 'YYYY-MM-DD');
+    }
+    assert.strictEqual(picked, '2026-01-15', 'five cycles did not drift');
+  });
+
+  test('instantFromCalendarDate holds across a DST boundary', function (assert) {
+    // LOCAL_TZ springs forward on 2026-03-08 and falls back 2026-11-01.
+    for (const day of [
+      '2026-03-07',
+      '2026-03-08',
+      '2026-03-09',
+      '2026-10-31',
+      '2026-11-01',
+      '2026-11-02',
+    ]) {
+      assert.strictEqual(
+        formatInstant(instantFromCalendarDate(day), 'YYYY-MM-DD'),
+        day,
+        `${day} round-trips`,
+      );
+    }
+  });
+
+  test('instantFromCalendarDate returns null for empty input', function (assert) {
+    assert.strictEqual(instantFromCalendarDate(''), null, 'empty string');
+    assert.strictEqual(instantFromCalendarDate(null), null, 'null');
+    assert.strictEqual(instantFromCalendarDate(undefined), null, 'undefined');
+  });
+
+  test('instantFromCalendarDate is not midnight UTC', function (assert) {
+    // Guards the regression directly. valueAsDate produced exactly this,
+    // and west of UTC it reads back as the previous day.
+    const d = instantFromCalendarDate('2026-01-15');
+    assert.notStrictEqual(
+      d.toISOString(),
+      '2026-01-15T00:00:00.000Z',
+      'offset from UTC midnight by the LOCAL_TZ offset',
+    );
+    assert.strictEqual(
+      d.toISOString().slice(0, 10),
+      '2026-01-15',
+      'still the same calendar day in UTC, so UTC readers agree too',
+    );
   });
 });

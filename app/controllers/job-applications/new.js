@@ -2,6 +2,7 @@ import Controller from '@ember/controller';
 import { service } from '@ember/service';
 import { action } from '@ember/object';
 import { tracked } from '@glimmer/tracking';
+import { instantFromCalendarDate } from 'career-caddy-frontend/utils/tz';
 export default class JobApplicationsNewController extends Controller {
   @service store;
   @service router;
@@ -53,7 +54,14 @@ export default class JobApplicationsNewController extends Controller {
   @action updateField(field, event) {
     const app = this.model;
     if (field === 'appliedAt') {
-      app.appliedAt = event.target.valueAsDate ?? null;
+      // The input gives a calendar day; the api stores an instant.
+      // instantFromCalendarDate lands it on that day in LOCAL_TZ, so
+      // formatInstant renders the day back unchanged and the server's
+      // TruncDate buckets it on the day the user meant. valueAsDate
+      // gave midnight UTC, which is the afternoon before in PST — the
+      // value read back a day early and each save moved it again.
+      // CC-297.
+      app.appliedAt = instantFromCalendarDate(event.target.value);
     } else {
       app[field] = event.target.value;
     }

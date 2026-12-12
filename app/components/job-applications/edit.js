@@ -7,6 +7,7 @@ import {
   stepsForStatus,
   TERMINAL_STATES,
 } from 'career-caddy-frontend/utils/job-application-steps';
+import { instantFromCalendarDate } from 'career-caddy-frontend/utils/tz';
 export default class JobApplicationsEdit extends Component {
   @service store;
   @service currentUser;
@@ -73,7 +74,14 @@ export default class JobApplicationsEdit extends Component {
 
   @action updateField(field, event) {
     if (field === 'appliedAt') {
-      this.jobApplication[field] = event.target.valueAsDate ?? null;
+      // The input gives a calendar day; the api stores an instant.
+      // instantFromCalendarDate lands it on that day in LOCAL_TZ, so
+      // formatInstant renders the day back unchanged and the server's
+      // TruncDate buckets it on the day the user meant. valueAsDate
+      // gave midnight UTC, which is the afternoon before in PST — the
+      // value read back a day early and each save moved it again.
+      // CC-297.
+      this.jobApplication[field] = instantFromCalendarDate(event.target.value);
     } else {
       this.jobApplication[field] = event.target.value;
     }
