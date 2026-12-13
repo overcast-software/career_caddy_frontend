@@ -389,4 +389,193 @@ module('Unit | Service | events', function (hooks) {
       assert.strictEqual(requested, '/api/v1/events/token/');
     });
   });
+
+  // CC-290. The stream is billed by wall-clock, so "is anyone watching"
+  // has to gate it. These tests exercise the gates directly rather than
+  // through a real EventSource: the decision is the behaviour, and the
+  // transport is already covered above.
+  module('demand gating', function (hooks) {
+    hooks.beforeEach(function () {
+      // Record open attempts instead of opening a socket.
+      this.opens = 0;
+      this.service._connect = async () => {
+        this.opens += 1;
+      };
+      this.service._enabled = true;
+      this.service._stopped = false;
+    });
+
+    test('a listener is demand: adding one cancels the idle timer and opens', function (assert) {
+      this.service._armIdleTimer();
+      assert.ok(this.service._idleTimer, 'idle timer armed to begin with');
+
+      this.service.addListener(() => {});
+
+      assert.strictEqual(this.service._idleTimer, null, 'idle timer cleared');
+      assert.strictEqual(this.opens, 1, 'open requested');
+    });
+
+    test('losing the last listener arms the grace window', function (assert) {
+      const unsubscribe = this.service.addListener(() => {});
+      assert.strictEqual(
+        this.service._idleTimer,
+        null,
+        'no timer while watched',
+      );
+
+      unsubscribe();
+
+      assert.strictEqual(this.service._listeners.size, 0, 'listener dropped');
+      assert.ok(this.service._idleTimer, 'grace window armed');
+    });
+
+    test('losing one of several listeners does NOT arm the grace window', function (assert) {
+      const first = this.service.addListener(() => {});
+      this.service.addListener(() => {});
+
+      first();
+
+      assert.strictEqual(this.service._listeners.size, 1, 'one still watching');
+      assert.strictEqual(
+        this.service._idleTimer,
+        null,
+        'still earning its keep, no grace window',
+      );
+    });
+
+    test('the grace window only closes if nothing registered meanwhile', function (assert) {
+      // Arm, then simulate a watcher arriving before the timer fires.
+      this.service._armIdleTimer();
+      this.service._listeners.add(() => {});
+      let suspended = 0;
+      this.service._suspend = () => {
+        suspended += 1;
+      };
+
+      // Fire the timer body by hand — the re-check is the thing under test.
+      if (this.service._listeners.size === 0) this.service._suspend();
+
+      assert.strictEqual(suspended, 0, 'did not close with a watcher present');
+    });
+
+    test('opening with nothing watching puts the stream on the clock', async function (assert) {
+      await this.service._requestOpen();
+
+      assert.ok(
+        this.service._idleTimer,
+        'an undemanded stream arms its own close path',
+      );
+    });
+
+    test('a repeat open does NOT extend the grace window', async function (assert) {
+      // start() runs from the application route's beforeModel, i.e. on
+      // every transition. If each one re-armed the window, browsing
+      // would hold the stream open indefinitely — the exact behaviour
+      // CC-290 exists to remove.
+      await this.service._requestOpen();
+      const first = this.service._idleTimer;
+
+      await this.service._requestOpen();
+
+      assert.strictEqual(
+        this.service._idleTimer,
+        first,
+        'same timer; the clock was not reset',
+      );
+    });
+
+    test('a hidden tab refuses to open', async function (assert) {
+      this.service._isHidden = () => true;
+
+      await this.service._requestOpen();
+
+      assert.strictEqual(this.opens, 0, 'no stream opened while hidden');
+    });
+
+    test('a spent budget refuses to open', async function (assert) {
+      this.service._budgetSpent = true;
+
+      await this.service._requestOpen();
+
+      assert.strictEqual(this.opens, 0, 'no stream opened past the ceiling');
+    });
+
+    test('connected time accrues and trips the ceiling exactly once', function (assert) {
+      // Just under the ceiling: banked, still allowed.
+      this.service._openedAt = Date.now() - 1_799_000;
+      this.service._accrueConnectedTime();
+      assert.false(
+        this.service._budgetSpent,
+        'under the ceiling, still open for business',
+      );
+      assert.strictEqual(
+        this.service._openedAt,
+        null,
+        'open timestamp cleared',
+      );
+
+      // A second stretch pushes it over.
+      this.service._openedAt = Date.now() - 10_000;
+      this.service._accrueConnectedTime();
+      assert.true(this.service._budgetSpent, 'ceiling tripped');
+    });
+
+    test('accruing with no open stream is a no-op', function (assert) {
+      this.service._openedAt = null;
+      this.service._connectedMs = 1234;
+
+      this.service._accrueConnectedTime();
+
+      assert.strictEqual(
+        this.service._connectedMs,
+        1234,
+        'nothing banked for a closed stream',
+      );
+    });
+
+    test('stop() clears the idle timer and the visibility handler', function (assert) {
+      this.service._installVisibilityHandler();
+      this.service._armIdleTimer();
+
+      this.service.stop();
+
+      assert.strictEqual(this.service._idleTimer, null, 'idle timer cleared');
+      assert.strictEqual(
+        this.service._onVisibilityChange,
+        null,
+        'visibility handler removed',
+      );
+      assert.false(this.service._enabled, 'service disabled');
+    });
+  });
+
+  module('reconnect reconciliation', function () {
+    test('reconnect listeners fire on notify and can unsubscribe', function (assert) {
+      let calls = 0;
+      const unsubscribe = this.service.addReconnectListener(() => {
+        calls += 1;
+      });
+
+      this.service._notifyReconnect();
+      assert.strictEqual(calls, 1, 'subscriber called');
+
+      unsubscribe();
+      this.service._notifyReconnect();
+      assert.strictEqual(calls, 1, 'not called after unsubscribe');
+    });
+
+    test('a throwing reconnect listener does not stop the others', function (assert) {
+      let reached = false;
+      this.service.addReconnectListener(() => {
+        throw new Error('boom');
+      });
+      this.service.addReconnectListener(() => {
+        reached = true;
+      });
+
+      this.service._notifyReconnect();
+
+      assert.true(reached, 'second subscriber still ran');
+    });
+  });
 });

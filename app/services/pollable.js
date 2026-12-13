@@ -59,6 +59,44 @@ export default class PollableService extends Service {
   // events.addListener. Kept here so stop()/stopAll() can revoke them
   // the same way they clear timers in polling mode.
   _eventUnsubscribers = new Map();
+  // id -> { record, handler } for every record currently watched via
+  // SSE. The unsubscribers above can revoke a listener but cannot
+  // re-run it; reconciliation needs the record and the handler, so
+  // they are kept alongside. Same key space as _eventUnsubscribers.
+  _watched = new Map();
+  // Revokes our subscription to events' stream-reopened signal.
+  _reconnectUnsubscribe = null;
+
+  constructor() {
+    super(...arguments);
+    // The api cannot replay events sent while we were disconnected —
+    // pg_notify is fire-and-forget and there is no Last-Event-ID. So
+    // every time the stream comes back, re-read the records we are
+    // watching instead of assuming we missed nothing. Without this,
+    // closing the stream for idle or a hidden tab (CC-290) would hang
+    // a spinner whenever a job finished during the gap.
+    // Optional-called: tests and the bare-timer consumers stub `events`
+    // with just the listener surface they use, and a missing reconnect
+    // hook should degrade to "no reconciliation", not to a boot error.
+    this._reconnectUnsubscribe =
+      this.events.addReconnectListener?.(() => this._reconcileWatched()) ??
+      null;
+  }
+
+  /** Re-read every record watched via SSE and run its handler against
+   *  the fresh copy. The handler already owns the terminal check and
+   *  the unwatch, so a job that finished while we were disconnected
+   *  settles here exactly as it would have on a live event. */
+  _reconcileWatched() {
+    // Snapshot: a handler that reaches terminal mutates _watched.
+    for (const [, entry] of Array.from(this._watched)) {
+      const { record, handler } = entry;
+      if (!record) continue;
+      Promise.resolve(record.reload?.())
+        .then((reloaded) => handler(null, reloaded ?? record))
+        .catch((e) => console.warn('[pollable] reconcile reload failed:', e));
+    }
+  }
 
   @action isPending(record) {
     // Short-circuit on terminal status so a stale entry left over in
@@ -180,6 +218,7 @@ export default class PollableService extends Service {
 
     const unsubscribe = this.events.addListener(handler);
     this._eventUnsubscribers.set(String(record.id), unsubscribe);
+    this._watched.set(String(record.id), { record, handler });
   }
 
   _unwatchViaEvents(record) {
@@ -189,6 +228,7 @@ export default class PollableService extends Service {
       unsubscribe();
       this._eventUnsubscribers.delete(key);
     }
+    this._watched.delete(key);
   }
 
   /**
@@ -232,11 +272,16 @@ export default class PollableService extends Service {
       }
     }
     this._eventUnsubscribers.clear();
+    this._watched.clear();
   }
 
   willDestroy() {
     super.willDestroy(...arguments);
     this.stopAll();
+    // Drop the reconnect subscription too, or a destroyed pollable
+    // keeps reconciling against records whose store is gone.
+    this._reconnectUnsubscribe?.();
+    this._reconnectUnsubscribe = null;
   }
 
   // ---------------------------------------------------------------------

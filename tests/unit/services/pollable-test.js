@@ -247,4 +247,70 @@ module('Unit | Service | pollable', function (hooks) {
       'second poll replaces the listener, not appends',
     );
   });
+
+  // CC-290. The events service now closes the stream when nothing is
+  // watching and when the tab is hidden, so a job can finish while we
+  // are disconnected. pg_notify has no replay, so the reopen has to
+  // re-read rather than wait for an event that is already gone.
+  module('reconcile on reconnect', function () {
+    test('_reconcileWatched reloads each watched record and re-runs its handler', async function (assert) {
+      const reloaded = [];
+      const handled = [];
+      const rec = {
+        id: 'sse-r1',
+        status: 'pending',
+        reload() {
+          reloaded.push(this.id);
+          return Promise.resolve({ id: this.id, status: 'completed' });
+        },
+      };
+      this.service._watched.set('sse-r1', {
+        record: rec,
+        handler: (_m, r) => handled.push(r.status),
+      });
+
+      this.service._reconcileWatched();
+      await new Promise((r) => setTimeout(r, 0));
+
+      assert.deepEqual(reloaded, ['sse-r1'], 'the watched record was re-read');
+      assert.deepEqual(
+        handled,
+        ['completed'],
+        'the handler saw the fresh status, so terminal settles',
+      );
+    });
+
+    test('a failing reload does not stop the other watched records', async function (assert) {
+      const handled = [];
+      this.service._watched.set('bad', {
+        record: { id: 'bad', reload: () => Promise.reject(new Error('nope')) },
+        handler: () => handled.push('bad'),
+      });
+      this.service._watched.set('good', {
+        record: {
+          id: 'good',
+          reload: () => Promise.resolve({ id: 'good', status: 'completed' }),
+        },
+        handler: (_m, r) => handled.push(r.status),
+      });
+
+      this.service._reconcileWatched();
+      await new Promise((r) => setTimeout(r, 0));
+
+      assert.deepEqual(handled, ['completed'], 'the healthy record settled');
+    });
+
+    test('poll() registers the record for reconciliation and terminal clears it', function (assert) {
+      const rec = { id: 'sse-r2', status: 'pending', reload: () => {} };
+
+      this.service.poll(rec);
+      assert.true(this.service._watched.has('sse-r2'), 'registered on poll');
+
+      this.service._unwatchViaEvents(rec);
+      assert.false(
+        this.service._watched.has('sse-r2'),
+        'cleared when the watch is revoked',
+      );
+    });
+  });
 });
